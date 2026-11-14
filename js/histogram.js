@@ -12,7 +12,8 @@ export function renderHistogram(filteredData) {
     let count = 0;
 
     for (const m of measurements) {
-      const values = m.co2array?.split(';').map(Number).filter(n => !isNaN(n)) || [];
+      // co2values has null where a faulty reading was left out (see dataLoader.js)
+      const values = (m.co2values || []).filter(n => n !== null && !isNaN(n));
       total += values.reduce((sum, v) => sum + v, 0);
       count += values.length;
     }

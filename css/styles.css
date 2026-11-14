@@ -632,6 +632,13 @@ html, body {
   color: #374151;
 }
 
+/* Under a measurement in the chart legend when faulty readings were left out */
+.popup-excluded-note {
+  margin: -2px 0 6px 18px;
+  font-size: 12px;
+  color: #b45309;
+}
+
 #pagination-controls {
   display: flex;
   gap: 8px;
@@ -882,6 +889,13 @@ nav {
   }
 }
 
+
+/* About popup on the map (index.html): less padding on phones so the link to the project site fits on the
+   first screen. !important because index.html sets the padding inline. */
+@media (max-width: 600px) {
+  #aboutOverlay { padding: 12px !important; }
+  #aboutContent { padding: 16px !important; }
+}
 
 /* --- Generic modal overlay used for IAQS info for now --- */
 .modal-overlay {

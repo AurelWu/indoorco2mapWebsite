@@ -1,3 +1,23 @@
+// Readings above this are faulty and are left out (see cleanMeasurement).
+export const MAX_VALID_PPM = 20000;
+
+// Parses a measurement's readings (the co2array string) into co2values. Faulty readings above MAX_VALID_PPM
+// become null, so the chart shows a gap at that minute; excludedReadings counts them and ppmavg is
+// recalculated without them. Returns null if every reading is faulty.
+function cleanMeasurement(raw) {
+  const { co2array, ...m } = raw;
+  const readings = co2array ? String(co2array).split(';').map(Number) : [];
+  m.co2values = readings;
+  m.excludedReadings = readings.filter(v => v > MAX_VALID_PPM).length;
+  if (m.excludedReadings === 0) return m;
+
+  const valid = readings.filter(v => v <= MAX_VALID_PPM);
+  if (valid.length === 0) return null;
+  m.co2values = readings.map(v => (v > MAX_VALID_PPM ? null : v));
+  m.ppmavg = Math.round(valid.reduce((sum, v) => sum + v, 0) / valid.length);
+  return m;
+}
+
 export class CO2DataManager {
     constructor() {
         this.rawData = [];
@@ -52,9 +72,15 @@ processRawData(data) {
 
     // Add the measurements to the corresponding location
     measurements.forEach(locationData => {
-      locations[locationId].measurements.push(locationData);
+      const m = cleanMeasurement(locationData);
+      if (m) locations[locationId].measurements.push(m);
     });
   });
+
+  // Drop locations whose only measurements were all faulty readings
+  for (const [locationId, location] of Object.entries(locations)) {
+    if (location.measurements.length === 0) delete locations[locationId];
+  }
 
   return locations;
 }

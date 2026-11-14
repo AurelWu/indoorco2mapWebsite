@@ -1,3 +1,4 @@
+import { MAX_VALID_PPM } from './dataLoader.js';
 
 export class MapManager {
   constructor(containerId = 'map', styleUrl = './styles/osm-style.json') {
@@ -135,7 +136,9 @@ showPopup(data) {
         
         labels: Array.from({ length: maxLength }, (_, i) => i + 1),
         datasets: pageData.map((m, i) => {
-          const avg = m.co2array.reduce((a, b) => a + b, 0) / m.co2array.length;
+          // null = faulty reading that was left out; Chart.js draws a gap there
+          const valid = m.co2array.filter(v => v !== null);
+          const avg = valid.reduce((a, b) => a + b, 0) / valid.length;
           const grayValue = Math.floor((i / (pageData.length - 1 || 1)) * 195);
           const color = `rgb(${grayValue}, ${grayValue}, ${grayValue})`;
           const date = new Date(Number(m.startTime));
@@ -153,7 +156,8 @@ showPopup(data) {
             hidden: false,
             ventilation: m.ventilation,
             openwindows: m.openwindows,
-            customnotes: m.customnotes
+            customnotes: m.customnotes,
+            excludedMinutes: m.co2array.flatMap((v, minute) => (v === null ? [minute + 1] : []))
           };
         })
       };
@@ -285,6 +289,17 @@ const tooltipText = `
   });
 
   legendContainer.appendChild(legendItem);
+
+  // Say so when faulty readings were left out of this measurement
+  const excluded = dataset.excludedMinutes;
+  if (excluded.length) {
+    const note = document.createElement('div');
+    note.className = 'popup-excluded-note';
+    const shown = excluded.slice(0, 5).join(', ') + (excluded.length > 5 ? ', …' : '');
+    note.textContent = `⚠ ${excluded.length} faulty reading${excluded.length > 1 ? 's' : ''} above ` +
+      `${MAX_VALID_PPM.toLocaleString('en-US')} ppm left out (minute${excluded.length > 1 ? 's' : ''} ${shown})`;
+    legendContainer.appendChild(note);
+  }
 });
 
 // Global click to close tooltip

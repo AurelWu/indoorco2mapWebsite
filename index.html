@@ -289,7 +289,9 @@ const closeAbout = document.getElementById("closeAbout");
 
 aboutBtn.addEventListener("click", async () => {
   try {
-    const response = await fetch('about.html');
+    // no-cache: always ask the server whether about.html changed. S3 sends no Cache-Control header, so without
+    // this, browsers (iOS Safari in particular) can keep showing an old cached copy for days or weeks.
+    const response = await fetch('about.html', { cache: 'no-cache' });
     const text = await response.text();
 
     // Just grab what's inside <body>

@@ -22,6 +22,10 @@
             border-radius: 8px;
             box-shadow: 0 1px 6px rgba(0,0,0,0.1);
         }
+        @media (max-width: 600px) {
+            body { padding: 8px; }
+            .about-page { margin: 8px auto; padding: 16px; }
+        }
     </style>
 </head>
 <body>
@@ -44,12 +48,19 @@
         .about-page .store-badges img.google { width: 100%; }
         .about-page .store-badges img.apple { width: 90%; margin-left: 5%; }
         .about-page .about-small { font-size: 0.85rem; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 12px; margin-top: 8px; }
+        /* Phones: full-width button, no sub-links */
+        @media (max-width: 600px) {
+            .about-page .about-cta { display: block; text-align: center; }
+            .about-page .about-more { display: none; }
+        }
     </style>
 
     <h1>About the Indoor CO&#8322; Map</h1>
 
-    <p>We spend most of our lives indoors, yet the air in the shops, caf&eacute;s, waiting rooms and trains we use
-    every day is almost never measured, and most indoor air pollution can&rsquo;t be seen or smelt.</p>
+    <p>We spend the majority of our lives indoors, which makes indoor air quality a significant factor in our
+    health and wellbeing. Yet we rarely give it a second thought: most indoor air pollution can&rsquo;t be seen
+    or smelt, and the air quality in the shops, caf&eacute;s, waiting rooms and trains we use every day is almost
+    never measured.</p>
 
     <p>IndoorCO2Map is a global citizen science project that maps CO&#8322; levels in public indoor spaces.
     Contributors take a portable CO&#8322; monitor along as they go about their day. The measurements show how well

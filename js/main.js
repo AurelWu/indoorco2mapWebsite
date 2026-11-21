@@ -30,6 +30,7 @@ const markerData = Object.entries(averages)
         const measurementData = samples.map(sample => ({
             startTime: sample.startTime || '',
             co2array: sample.co2values,
+            interval: sample.interval,
             ventilation: sample.ventilation || '',
             openwindows: sample.openwindows || '',
             customnotes: sample.customnotes || ''
@@ -267,6 +268,7 @@ const markerData = Object.entries(averages)
     const measurementData = entry.measurements.map(sample => ({
       startTime: sample.startTime || '',
       co2array: sample.co2values,
+      interval: sample.interval,
       ventilation: sample.ventilation || '',
       openwindows: sample.openwindows || '',
       customnotes: sample.customnotes || ''

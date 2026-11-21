@@ -131,11 +131,12 @@ showPopup(data) {
 
     setTimeout(() => {
       const ctx = document.getElementById(canvasId).getContext('2d');
-      const maxLength = Math.max(...pageData.map(m => m.co2array.length));
       const chartData = {
-        
-        labels: Array.from({ length: maxLength }, (_, i) => i + 1),
         datasets: pageData.map((m, i) => {
+          // Sensor interval in minutes; 0 or missing (older measurements) counts as 1 minute.
+          // Reading n was taken at minute 1 + n * interval, so a 5-minute measurement is drawn at its real length.
+          const interval = m.interval > 0 ? m.interval : 1;
+          const minuteOf = n => 1 + n * interval;
           // null = faulty reading that was left out; Chart.js draws a gap there
           const valid = m.co2array.filter(v => v !== null);
           const avg = valid.reduce((a, b) => a + b, 0) / valid.length;
@@ -143,11 +144,11 @@ showPopup(data) {
           const color = `rgb(${grayValue}, ${grayValue}, ${grayValue})`;
           const date = new Date(Number(m.startTime));
           const formattedDate = `${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-          const label = `Ø ${Math.round(avg)} ppm CO₂ @ ${formattedDate}`;
+          const label = `Ø ${Math.round(avg)} ppm CO₂ @ ${formattedDate}` + (interval > 1 ? ` · every ${interval} min` : '');
 
           return {
             label: label,
-            data: m.co2array,
+            data: m.co2array.map((v, n) => ({ x: minuteOf(n), y: v })),
             borderColor: color,
             backgroundColor: color,
             fill: false,
@@ -157,10 +158,13 @@ showPopup(data) {
             ventilation: m.ventilation,
             openwindows: m.openwindows,
             customnotes: m.customnotes,
-            excludedMinutes: m.co2array.flatMap((v, minute) => (v === null ? [minute + 1] : []))
+            excludedMinutes: m.co2array.flatMap((v, n) => (v === null ? [minuteOf(n)] : []))
           };
         })
       };
+
+      // End the x axis at the last reading instead of the next round number
+      const lastMinute = Math.max(1, ...chartData.datasets.map(d => d.data.length ? d.data[d.data.length - 1].x : 1));
 
       const chartOptions = {
         responsive: true,
@@ -172,11 +176,16 @@ showPopup(data) {
             min: 400
           },
           x: {
+            type: 'linear',
+            min: 1,
+            max: lastMinute,
+            ticks: { precision: 0 },
             title: { display: true, text: 'Minute of Measurement' }
           }
         },
         plugins: {
           legend: { display: false },
+          tooltip: { callbacks: { title: items => `Minute ${items[0].parsed.x}` } },
           /*tooltip: {
             mode: 'nearest',  // The mode that triggers tooltips (can be 'nearest', 'index', 'dataset', etc.)
             intersect: false, // This ensures tooltips show when hovering close to a line (even if you’re not directly over a point)

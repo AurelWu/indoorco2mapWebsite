@@ -22,12 +22,13 @@ const iaqs = {
 
 export function createLegend() {
   //bindExternalIaqsTriggers();
+  const legend = document.getElementById('legend');
   const toggleButton = document.getElementById('legend-toggle');
   toggleButton.addEventListener('click', () => {
-    const legendContent = document.getElementById('legend-content');
-    const isVisible = legendContent.style.display !== 'none';
-    legendContent.style.display = isVisible ? 'none' : 'block';
-    toggleButton.innerHTML = isVisible
+    // Collapsed hides the colour key and the GO IAQS toggle (see #legend.collapsed in styles.css), so on phones
+    // only the small "Legend" button is left and it doesn't get in the way of the chart popup
+    const collapsed = legend.classList.toggle('collapsed');
+    toggleButton.innerHTML = collapsed
       ? '<i class="fas fa-chevron-right"></i> Legend'
       : '<i class="fas fa-chevron-down"></i> Legend';
   });
@@ -73,9 +74,6 @@ export function renderLegend(colorScheme, useIaqsMode) {
       legendContent.appendChild(legendItem);
     }
 
-    legendContent.style.display = 'block';
-    
-
     return;
   }
 
@@ -98,8 +96,6 @@ export function renderLegend(colorScheme, useIaqsMode) {
     legendItem.appendChild(label);
     legendContent.appendChild(legendItem);
   }
-
-  legendContent.style.display = 'block';
 }
 
 

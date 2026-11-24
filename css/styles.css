@@ -248,6 +248,11 @@ html, body {
 }
 #legend-toggle:hover { color: #1d4ed8; }
 
+/* Collapsed legend: only the "Legend" button is left, the GO IAQS toggle is hidden too (see legend.js) */
+#legend.collapsed #iaqs-toggle,
+#legend.collapsed #legend-content { display: none; }
+#legend.collapsed #legend-toggle { margin-bottom: 0; }
+
 /* Optional header (only shown in IAQS mode) */
 .legend-header {
   font-size: 11px;

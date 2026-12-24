@@ -198,12 +198,16 @@
         <option value="count">Most Frequent</option>
         <option value="highest">Highest Median CO₂</option>
         <option value="lowest">Lowest Median CO₂</option>
+        <option value="good">Highest % Good (&lt;800 ppm)</option>
+        <option value="bad">Highest % Unhealthy (&gt;1400 ppm)</option>
       </select>
       <span style="font-size:0.85rem;color:#374151">, display order:</span>
       <select id="display-order">
         <option value="lowest">Lowest Median CO₂</option>
         <option value="highest">Highest Median CO₂</option>
         <option value="count">Most Frequent</option>
+        <option value="good">Highest % Good (&lt;800 ppm)</option>
+        <option value="bad">Highest % Unhealthy (&gt;1400 ppm)</option>
       </select>
     </div>
 
@@ -229,11 +233,11 @@
       <div class="filter-row">
         <div class="radio-group">
           <label><input type="radio" name="point-mode" id="point-mode-none" value="none"> Boxplot only</label>
-          <label><input type="radio" name="point-mode" id="point-mode-outliers" value="outliers"> Show outliers</label>
-          <label><input type="radio" name="point-mode" id="point-mode-all" value="all" checked> Show all individual values</label>
+          <label><input type="radio" name="point-mode" id="point-mode-outliers" value="outliers" checked> Show outliers</label>
+          <label><input type="radio" name="point-mode" id="point-mode-all" value="all"> Show all individual values</label>
         </div>
         <label class="scatter-toggle" style="margin-left:12px">
-          <input type="checkbox" id="show-median">
+          <input type="checkbox" id="show-median" checked>
           Show median value
         </label>
       </div>
@@ -336,15 +340,15 @@
       <div class="filter-row" style="margin-top:8px">
         <div class="radio-group">
           <label><input type="radio" name="point-mode-cmp" id="point-mode-none-cmp" value="none"> Boxplot only</label>
-          <label><input type="radio" name="point-mode-cmp" id="point-mode-outliers-cmp" value="outliers"> Show outliers</label>
-          <label><input type="radio" name="point-mode-cmp" id="point-mode-all-cmp" value="all" checked> Show all individual values</label>
+          <label><input type="radio" name="point-mode-cmp" id="point-mode-outliers-cmp" value="outliers" checked> Show outliers</label>
+          <label><input type="radio" name="point-mode-cmp" id="point-mode-all-cmp" value="all"> Show all individual values</label>
         </div>
         <label class="scatter-toggle">
           <input type="checkbox" id="match-locations">
           Match locations across groups
         </label>
         <label class="scatter-toggle">
-          <input type="checkbox" id="show-median-cmp">
+          <input type="checkbox" id="show-median-cmp" checked>
           Show median value
         </label>
         <button id="export-comparison-btn" style="margin-left:auto">Share</button>

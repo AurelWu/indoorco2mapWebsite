@@ -43,8 +43,8 @@ const state = {
   displayOrder: 'lowest',  // how to order those N in the chart
   minEntries: 1,           // hide categories with fewer than this many locations
   minMeasPerLoc: 1,        // hide locations with fewer than this many measurements
-  pointMode: 'all',  // 'none' | 'outliers' | 'all'
-  showMedian: false,
+  pointMode: 'outliers',  // 'none' | 'outliers' | 'all'
+  showMedian: true,
   matchLocations: false,
   hours: null,     // null = all; Set of hours (0-23) otherwise
   months: null,    // null = all; Set of months (0=Jan…11=Dec) otherwise
@@ -290,24 +290,41 @@ function buildGroups(records, splitBy) {
     .filter(g => g.values.length > 0);
 }
 
-// Ties are broken by the other metric, then by name, so which groups make the
-// cut and their order never depend on the order the data happened to arrive in.
-function sortByMetric(a, b, metric, medians) {
+// Median, and the share of values in the GO IAQS Good (<800 ppm) and
+// Unhealthy (>1400 ppm) zones, counted the same way as the stacked bar chart
+function groupSortStats(g) {
+  const total = g.values.length || 1;
+  let good = 0, bad = 0;
+  for (const v of g.values) {
+    const s = co2ToScore(v);
+    if (s === null) continue;
+    if (s >= 8) good++;
+    else if (s < 4) bad++;
+  }
+  return { median: getMedian(g.values), good: good / total, bad: bad / total };
+}
+
+// Ties are broken by the median (or count), then by name, so which groups make
+// the cut and their order never depend on the order the data happened to arrive in.
+function sortByMetric(a, b, metric, stats) {
+  const A = stats.get(a), B = stats.get(b);
   const byCount  = b.count - a.count;
-  const byMedian = medians.get(a) - medians.get(b);
+  const byMedian = A.median - B.median;
   const d = metric === 'count'   ? byCount || byMedian
           : metric === 'highest' ? -byMedian || byCount
+          : metric === 'good'    ? (B.good - A.good) || byMedian || byCount
+          : metric === 'bad'     ? (B.bad - A.bad) || -byMedian || byCount
           :                        byMedian || byCount;   // 'lowest'
   return d || String(a.label).localeCompare(String(b.label));
 }
 
 function applyLimit(groups, n, limitType, displayOrder) {
-  const medians = new Map(groups.map(g => [g, getMedian(g.values)]));
+  const stats = new Map(groups.map(g => [g, groupSortStats(g)]));
   // Step 1: rank all groups by limitType, keep the top N
-  const ranked = [...groups].sort((a, b) => sortByMetric(a, b, limitType, medians));
+  const ranked = [...groups].sort((a, b) => sortByMetric(a, b, limitType, stats));
   const selected = ranked.slice(0, n);
   // Step 2: re-order those N by displayOrder for chart presentation
-  selected.sort((a, b) => sortByMetric(a, b, displayOrder, medians));
+  selected.sort((a, b) => sortByMetric(a, b, displayOrder, stats));
   return selected;
 }
 
@@ -1165,7 +1182,7 @@ function updateSummary(filtered, groups) {
   const locCount = groups.reduce((sum, g) => sum + g.count, 0);
   const visitCount = groups.reduce((sum, g) => sum + (g.visitCount ?? g.values.length), 0);
   const catCount = groups.length;
-  const LIMIT_QUALIFIER = { count: 'most frequently measured', highest: 'highest median CO₂', lowest: 'lowest median CO₂' };
+  const LIMIT_QUALIFIER = { count: 'most frequently measured', highest: 'highest median CO₂', lowest: 'lowest median CO₂', good: 'highest % Good', bad: 'highest % Unhealthy' };
   const catSuffix = state.splitBy === 'time'    ? ` · ${catCount} periods`
                   : state.splitBy === 'none'    ? ''
                   : (() => {
@@ -1198,7 +1215,7 @@ function updateHistSummary(filteredRecords, groups) {
   if (state.histSplit && state.splitBy !== 'none' && groups && groups.length > 0) {
     locCount  = groups.reduce((s, g) => s + g.count, 0);
     visitCount = groups.reduce((s, g) => s + (g.visitCount ?? g.values.length), 0);
-    const LIMIT_QUALIFIER = { count: 'most frequently measured', highest: 'highest median CO₂', lowest: 'lowest median CO₂' };
+    const LIMIT_QUALIFIER = { count: 'most frequently measured', highest: 'highest median CO₂', lowest: 'lowest median CO₂', good: 'highest % Good', bad: 'highest % Unhealthy' };
     const noun = state.splitBy === 'country' ? 'countries'
                : state.splitBy === 'type'    ? 'location types'
                : state.splitBy === 'brand'   ? 'brands'
@@ -3456,7 +3473,9 @@ function generateStripAltText() {
 function stackedOrderText() {
   if (state.splitBy === 'time') return 'in time order';
   return { lowest: 'ordered from lowest to highest median CO₂', highest: 'ordered from highest to lowest median CO₂',
-           count: 'ordered by number of locations measured' }[state.displayOrder] || 'in the order shown';
+           count: 'ordered by number of locations measured',
+           good: 'ordered from highest to lowest % Good', bad: 'ordered from highest to lowest % Unhealthy' }[state.displayOrder]
+         || 'in the order shown';
 }
 
 function generateStackedAltText() {
@@ -3629,8 +3648,8 @@ function serializeAppState() {
   if (state.minMeasPerLoc > 1)         o.mm  = state.minMeasPerLoc;
   if (state.mainChartType !== 'stacked') o.mc = state.mainChartType;
   if (state.iaqsGranularity !== 'zone')  o.ig = state.iaqsGranularity;
-  if (state.pointMode  !== 'all')      o.pm  = state.pointMode;
-  if (state.showMedian)                o.sm  = 1;
+  if (state.pointMode  !== 'outliers') o.pm  = state.pointMode;
+  if (!state.showMedian)               o.sm  = 0;
   if (state.matchLocations)            o.ml  = 1;
   if (!state.localTime)                o.llt = 0;
   if (state.yAxisMode  !== 'co2')      o.ym  = state.yAxisMode;
@@ -3661,6 +3680,22 @@ function deserializeAppState(hash) {
   if (!hash || hash.length < 2) return null;
   try { return JSON.parse(atob(hash.slice(1))); } catch { return null; }
 }
+
+function updateDotsNote() {
+  const el = document.getElementById('legend-dots-note');
+  if (!el) return;
+  if (state.pointMode === 'all') {
+    el.textContent = 'Individual dots: each dot is one location\'s average CO₂, positioned on the x-axis at its value and scattered vertically within the box for readability. Dots beyond the whiskers are outliers and appear on the box\'s centre line, left or right of it.';
+    el.style.display = '';
+  } else if (state.pointMode === 'outliers') {
+    el.textContent = 'Outlier dots: individual location averages that fall outside the whiskers, shown at their value on the x-axis.';
+    el.style.display = '';
+  } else {
+    el.style.display = 'none';
+  }
+}
+
+const POINT_MODE_SEL = 'input[name="point-mode"], input[name="point-mode-cmp"]';
 
 function applyURLState(o) {
   // Main filter dropdowns + exclude mode
@@ -3718,10 +3753,10 @@ function applyURLState(o) {
       if (r) r.checked = true;
     }
   }
-  if (o.pm) {
+  if (['none', 'outliers', 'all'].includes(o.pm)) {
     state.pointMode = o.pm;
-    const r = document.querySelector(`input[name="point-mode"][value="${o.pm}"]`);
-    if (r) r.checked = true;
+    document.querySelectorAll(POINT_MODE_SEL).forEach(r => { r.checked = r.value === o.pm; });
+    updateDotsNote();
   }
   if (o.ym) {
     state.yAxisMode = o.ym;
@@ -3730,7 +3765,7 @@ function applyURLState(o) {
   }
 
   // Checkboxes
-  if (o.sm) { state.showMedian = true; document.getElementById('show-median').checked = true; document.getElementById('show-median-cmp').checked = true; }
+  if (o.sm === 0) { state.showMedian = false; document.getElementById('show-median').checked = false; document.getElementById('show-median-cmp').checked = false; }
   if (o.ml) { state.matchLocations = true; document.getElementById('match-locations').checked = true; }
   if (o.llt === 0) {
     state.localTime = false;
@@ -4063,21 +4098,6 @@ function wireEvents() {
     if (n >= 1) { state.minMeasPerLoc = n; update(); }
   });
 
-  function updateDotsNote() {
-    const el = document.getElementById('legend-dots-note');
-    if (!el) return;
-    if (state.pointMode === 'all') {
-      el.textContent = 'Individual dots: each dot is one location\'s average CO₂, positioned on the x-axis at its value and scattered vertically within the box for readability. Dots beyond the whiskers are outliers and appear on the box\'s centre line, left or right of it.';
-      el.style.display = '';
-    } else if (state.pointMode === 'outliers') {
-      el.textContent = 'Outlier dots: individual location averages that fall outside the whiskers, shown at their value on the x-axis.';
-      el.style.display = '';
-    } else {
-      el.style.display = 'none';
-    }
-  }
-
-  const POINT_MODE_SEL = 'input[name="point-mode"], input[name="point-mode-cmp"]';
   function applyPointMode(val) {
     state.pointMode = val;
     document.querySelectorAll(POINT_MODE_SEL).forEach(r => { r.checked = r.value === val; });

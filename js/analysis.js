@@ -357,6 +357,7 @@ function getWhiskerMax(groups) {
 
 // ─── Chart rendering ─────────────────────────────────────────────────────────
 
+// The box plots are horizontal (indexAxis 'y'): values run along x, groups down y.
 const medianLinePlugin = {
   id: 'medianLine',
   afterDatasetsDraw(chart) {
@@ -372,15 +373,15 @@ const medianLinePlugin = {
         if (!sorted.length) return;
         const n = sorted.length;
         const median = n % 2 === 0 ? (sorted[n/2-1] + sorted[n/2]) / 2 : sorted[Math.floor(n/2)];
-        const yPx = scales.y.getPixelForValue(median);
-        const halfW = (el.width ?? chart.scales.x.bandwidth * 0.7) / 2;
+        const xPx = scales.x.getPixelForValue(median);
+        const halfH = (el.height ?? 20) / 2;
         const color = Array.isArray(dataset.borderColor) ? dataset.borderColor[i] : 'rgba(29,78,216,1)';
         ctx.save();
         ctx.strokeStyle = color;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(el.x - halfW, yPx);
-        ctx.lineTo(el.x + halfW, yPx);
+        ctx.moveTo(xPx, el.y - halfH);
+        ctx.lineTo(xPx, el.y + halfH);
         ctx.stroke();
         ctx.restore();
       });
@@ -405,22 +406,22 @@ const medianLabelPlugin = {
         if (!sorted.length) return;
         const n = sorted.length;
         const median = n % 2 === 0 ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2 : sorted[Math.floor(n / 2)];
-        const yPx = scales.y.getPixelForValue(median);
+        const tx = scales.x.getPixelForValue(median) + 4;
         const text = state.yAxisMode === 'rebreathed'
           ? median.toFixed(1) + '%'
           : String(Math.round(median));
         ctx.save();
         ctx.font = `bold ${fontSize}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
         if (showBg) {
           const tw = ctx.measureText(text).width;
           const pad = 2;
           ctx.fillStyle = 'rgba(255,255,255,0.88)';
-          ctx.fillRect(el.x - tw / 2 - pad, yPx + 3 - pad, tw + pad * 2, fontSize + pad * 2);
+          ctx.fillRect(tx - pad, el.y - fontSize / 2 - pad, tw + pad * 2, fontSize + pad * 2);
         }
         ctx.fillStyle = 'rgba(20,20,20,0.85)';
-        ctx.fillText(text, el.x, yPx + 3);
+        ctx.fillText(text, tx, el.y);
         ctx.restore();
       });
     });
@@ -459,7 +460,7 @@ function renderMainChart(groups) {
     wrap.appendChild(canvas);
   }
 
-  const height = Math.max(500, groups.length * 38);
+  const height = Math.max(220, 70 + groups.length * 36) + (state.yAxisMode === 'both' ? 30 : 0);
   wrap.style.height = height + 'px';
   canvas.style.height = height + 'px';
 
@@ -482,6 +483,7 @@ function renderMainChart(groups) {
         backgroundColor: 'rgba(59,130,246,0.25)',
         borderColor: 'rgba(59,130,246,0.85)',
         borderWidth: 1.5,
+        maxBarThickness: 48,
         itemRadius,
         itemStyle: 'circle',
         itemBackgroundColor: 'rgba(59,130,246,0.45)',
@@ -492,7 +494,7 @@ function renderMainChart(groups) {
         meanBorderColor:     'rgba(0,0,0,0)'
       }]
     },
-    options: buildChartOptions(false, state.pointMode === 'none' ? getWhiskerMax(groups) : getDataMax(groups), state.splitBy === 'location' ? groups.map(g => g.meta || null) : null),
+    options: buildChartOptions(state.pointMode === 'none' ? getWhiskerMax(groups) : getDataMax(groups), state.splitBy === 'location' ? groups.map(g => g.meta || null) : null),
     plugins: [medianLinePlugin, medianLabelPlugin]
   });
 }
@@ -724,8 +726,11 @@ function renderComparisonChart(slotData) {
     wrap.appendChild(canvas);
   }
 
-  wrap.style.height = '480px';
-  canvas.style.height = '480px';
+  // Slot labels break into one line per filter (see buildChartOptions), so give each row room for them
+  const maxLines = Math.max(1, ...slotData.map(s => (s.label.match(/ · /g) || []).length + 1));
+  const cmpHeight = Math.max(220, 70 + slotData.length * Math.max(56, 16 * maxLines + 20)) + (state.yAxisMode === 'both' ? 30 : 0);
+  wrap.style.height = cmpHeight + 'px';
+  canvas.style.height = cmpHeight + 'px';
 
   if (comparisonChart) { comparisonChart.destroy(); comparisonChart = null; }
 
@@ -746,6 +751,7 @@ function renderComparisonChart(slotData) {
         backgroundColor: slotData.map(s => s.color + '40'),
         borderColor: slotData.map(s => s.color),
         borderWidth: 1.5,
+        maxBarThickness: 48,
         itemRadius,
         itemStyle: 'circle',
         itemBackgroundColor: slotData.map(s => s.color + '80'),
@@ -756,20 +762,23 @@ function renderComparisonChart(slotData) {
         meanBorderColor:     slotData.map(() => 'rgba(0,0,0,0)')
       }]
     },
-    options: buildChartOptions(true, state.pointMode === 'none' ? getWhiskerMax(slotData) : getDataMax(slotData)),
+    options: buildChartOptions(state.pointMode === 'none' ? getWhiskerMax(slotData) : getDataMax(slotData)),
     plugins: [medianLinePlugin, medianLabelPlugin]
   });
 }
 
-function buildChartOptions(multilineXLabels = false, dataMax = null, locMeta = null) {
+// Horizontal box plots: the value scale is x (with a second one on top for "Both"),
+// the groups are listed down y. state.yAxisMode keeps its old name for saved links.
+function buildChartOptions(dataMax = null, locMeta = null) {
   const isReb = state.yAxisMode === 'rebreathed';
   const isBoth = state.yAxisMode === 'both';
-  const yTitle = isReb ? 'Rebreathed air (%)' : 'CO₂ (ppm)';
-  const yScale = { title: { display: true, text: yTitle, font: { size: 12 } }, ticks: { font: { size: 11 } } };
-  yScale.min = isReb ? 0 : 400;
-  if (dataMax != null) yScale.max = isReb ? Math.ceil(toRebreathed(dataMax)) : Math.ceil(dataMax / 100) * 100;
-  if (isReb) yScale.ticks.callback = v => v.toFixed(1) + '%';
+  const valTitle = isReb ? 'Rebreathed air (%)' : 'CO₂ (ppm)';
+  const valScale = { title: { display: true, text: valTitle, font: { size: 12 } }, ticks: { font: { size: 11 } } };
+  valScale.min = isReb ? 0 : 400;
+  if (dataMax != null) valScale.max = isReb ? Math.ceil(toRebreathed(dataMax)) : Math.ceil(dataMax / 100) * 100;
+  if (isReb) valScale.ticks.callback = v => v.toFixed(1) + '%';
   return {
+    indexAxis: 'y',
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
@@ -843,19 +852,18 @@ function buildChartOptions(multilineXLabels = false, dataMax = null, locMeta = n
       }
     },
     scales: {
-      y: yScale,
-      ...(isBoth ? { y2: {
-        position: 'right',
-        min: yScale.min,
-        max: yScale.max,
+      x: valScale,
+      ...(isBoth ? { x2: {
+        position: 'top',
+        min: valScale.min,
+        max: valScale.max,
         grid: { drawOnChartArea: false },
         title: { display: true, text: 'Rebreathed air (%)', font: { size: 12 } },
         ticks: { font: { size: 11 }, callback: v => toRebreathed(v).toFixed(1) + '%' }
       }} : {}),
-      x: {
+      y: {
         ticks: {
-          maxRotation: multilineXLabels ? 0 : 40,
-          minRotation: 0,
+          autoSkip: false,
           font: { size: 11 },
           callback: function(val) {
             const lbl = this.getLabelForValue(val);
@@ -2310,25 +2318,25 @@ function drawExportMedianLines(canvas, chart) {
   const { scales, chartArea } = chart;
   chart.data.datasets.forEach((dataset, di) => {
     const meta = chart.getDatasetMeta(di);
-    const nBars = dataset.data.length;
-    const barSlotW = (chartArea.right - chartArea.left) / Math.max(nBars, 1);
+    const nRows = dataset.data.length;
+    const rowH = (chartArea.bottom - chartArea.top) / Math.max(nRows, 1);
     dataset.data.forEach((vals, i) => {
       if (!Array.isArray(vals) || !vals.length) return;
       const sorted = [...vals].filter(v => typeof v === 'number' && isFinite(v)).sort((a, b) => a - b);
       if (!sorted.length) return;
       const n = sorted.length;
       const median = n % 2 === 0 ? (sorted[n/2-1] + sorted[n/2]) / 2 : sorted[Math.floor(n/2)];
-      const yPx = scales.y.getPixelForValue(median);
+      const xPx = scales.x.getPixelForValue(median);
       const el = meta.data[i];
-      const barX = (el && typeof el.x === 'number') ? el.x : scales.x.getPixelForValue(i);
-      const halfW = (el && el.width > 0) ? el.width / 2 : barSlotW * 0.36;
+      const rowY = (el && typeof el.y === 'number') ? el.y : scales.y.getPixelForValue(i);
+      const halfH = (el && el.height > 0) ? el.height / 2 : rowH * 0.36;
       const color = Array.isArray(dataset.borderColor) ? dataset.borderColor[i] : 'rgba(29,78,216,1)';
       ctx2d.save();
       ctx2d.strokeStyle = color;
       ctx2d.lineWidth = 3;
       ctx2d.beginPath();
-      ctx2d.moveTo(barX - halfW, yPx);
-      ctx2d.lineTo(barX + halfW, yPx);
+      ctx2d.moveTo(xPx, rowY - halfH);
+      ctx2d.lineTo(xPx, rowY + halfH);
       ctx2d.stroke();
       ctx2d.restore();
     });
@@ -2337,8 +2345,8 @@ function drawExportMedianLines(canvas, chart) {
 
 async function renderExportChartImage(W, H) {
   const srcDs = mainChart.data.datasets[0];
-  const yMin  = mainChart.scales?.y?.min ?? 400;
-  const yMax  = mainChart.scales?.y?.max;
+  const xMin  = mainChart.scales?.x?.min ?? 400;
+  const xMax  = mainChart.scales?.x?.max;
 
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -2346,14 +2354,17 @@ async function renderExportChartImage(W, H) {
   document.body.appendChild(cv);
 
   const FONT = Math.max(12, Math.round(18 * W / 1200));
+  // Group names sit down the y-axis; shrink them if the rows are tight
+  const nGroups = mainChart.data.labels?.length || 1;
+  const FONT_Y = Math.min(FONT, Math.max(10, Math.floor(H / nGroups / 2.2)));
   const isRebExp = state.yAxisMode === 'rebreathed';
   const isBothExp = state.yAxisMode === 'both';
-  const yScale = {
+  const xScale = {
     title: { display: true, text: isRebExp ? 'Rebreathed air (%)' : 'CO₂ (ppm)', font: { size: FONT } },
     ticks: { font: { size: FONT }, ...(isRebExp ? { callback: v => v.toFixed(1) + '%' } : {}) },
-    min: yMin
+    min: xMin
   };
-  if (yMax != null) yScale.max = yMax;
+  if (xMax != null) xScale.max = xMax;
 
   const chart = new Chart(cv, {
     type: 'boxplot',
@@ -2362,25 +2373,25 @@ async function renderExportChartImage(W, H) {
       datasets: [{ ...srcDs }]
     },
     options: {
+      indexAxis: 'y',
       responsive: false,
       maintainAspectRatio: false,
       animation: false,
       devicePixelRatio: 1,
       plugins: { legend: { display: false }, title: { display: false }, tooltip: { enabled: false }, medianLabels: { fontSize: FONT } },
       scales: {
-        y: yScale,
-        ...(isBothExp ? { y2: {
-          position: 'right',
-          min: yScale.min, max: yScale.max,
+        x: xScale,
+        ...(isBothExp ? { x2: {
+          position: 'top',
+          min: xScale.min, max: xScale.max,
           grid: { drawOnChartArea: false },
           title: { display: true, text: 'Rebreathed air (%)', font: { size: FONT } },
           ticks: { font: { size: FONT }, callback: v => toRebreathed(v).toFixed(1) + '%' }
         }} : {}),
-        x: {
+        y: {
           ticks: {
-            font: { size: FONT },
-            maxRotation: 40,
-            minRotation: 0,
+            font: { size: FONT_Y },
+            autoSkip: false,
             callback: function(val) {
               const lbl = this.getLabelForValue(val);
               if (!lbl) return '';
@@ -2461,11 +2472,11 @@ async function generateSocialCard(preset = 'landscape') {
 
   // ── Pre-compute legend lines to size the canvas correctly ──
   const nLabel = state.splitBy === 'location' ? 'number of visits' : 'number of locations';
-  const legendBase = `Box: 25th–75th percentile · Center line: median · Whiskers: most extreme value within 1.5× IQR (box height) · Dots beyond whiskers: outliers · n = ${nLabel}`;
+  const legendBase = `Box: 25th–75th percentile · Center line: median · Whiskers: most extreme value within 1.5× IQR (box width) · Dots beyond whiskers: outliers · n = ${nLabel}`;
   const dotsNote = state.pointMode === 'all'
-    ? "Individual dots: each dot is one location's avg CO₂, scattered horizontally; dots beyond whiskers are outliers centered above/below the box."
+    ? "Individual dots: each dot is one location's avg CO₂, scattered vertically; dots beyond whiskers are outliers on the box's centre line."
     : state.pointMode === 'outliers'
-    ? 'Outlier dots: individual location averages that fall outside the whiskers, shown at their value on the y-axis.'
+    ? 'Outlier dots: individual location averages that fall outside the whiskers, shown at their value on the x-axis.'
     : null;
   const _mCtx = document.createElement('canvas').getContext('2d');
   _mCtx.font = '13px "Titillium Web", system-ui, sans-serif';
@@ -2575,8 +2586,8 @@ async function generateSocialCard(preset = 'landscape') {
 
 async function renderExportComparisonChartImage(W, H) {
   const srcDs = comparisonChart.data.datasets[0];
-  const yMin = comparisonChart.scales?.y?.min ?? 400;
-  const yMax = comparisonChart.scales?.y?.max;
+  const xMin = comparisonChart.scales?.x?.min ?? 400;
+  const xMax = comparisonChart.scales?.x?.max;
 
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -2586,50 +2597,54 @@ async function renderExportComparisonChartImage(W, H) {
   const FONT = Math.max(12, Math.round(18 * W / 1200));
   const isRebCmp = state.yAxisMode === 'rebreathed';
   const isBothCmp = state.yAxisMode === 'both';
-  const yScale = {
+  const xScale = {
     title: { display: true, text: isRebCmp ? 'Rebreathed air (%)' : 'CO₂ (ppm)', font: { size: FONT } },
     ticks: { font: { size: FONT }, ...(isRebCmp ? { callback: v => v.toFixed(1) + '%' } : {}) },
-    min: yMin
+    min: xMin
   };
-  if (yMax != null) yScale.max = yMax;
+  if (xMax != null) xScale.max = xMax;
+
+  // Group labels go down the left side, one line per filter, wrapped to about
+  // a third of the image width; shrink them if the rows are tight.
+  const wrapLabel = (lbl, maxChars) => (lbl.includes(' · ') ? lbl.split(' · ') : [lbl]).flatMap(p => {
+    if (p.length <= maxChars) return [p];
+    const lines = [];
+    let line = '';
+    for (const w of p.split(' ')) {
+      const test = line ? line + ' ' + w : w;
+      if (test.length > maxChars && line) { lines.push(line); line = w; }
+      else line = test;
+    }
+    if (line) lines.push(line);
+    return lines;
+  });
+  const cmpLabels = comparisonChart.data.labels || [];
+  const charsFor = f => Math.max(14, Math.floor(W * 0.32 / (f * 0.55)));
+  const rowsFor = f => Math.max(1, ...cmpLabels.map(l => wrapLabel(l, charsFor(f)).length));
+  let FONT_Y = FONT;
+  while (FONT_Y > 10 && cmpLabels.length * rowsFor(FONT_Y) * FONT_Y * 1.25 > H * 0.8) FONT_Y--;
 
   const chart = new Chart(cv, {
     type: 'boxplot',
     data: { labels: comparisonChart.data.labels, datasets: [{ ...srcDs }] },
     options: {
+      indexAxis: 'y',
       responsive: false, maintainAspectRatio: false, animation: false, devicePixelRatio: 1,
       plugins: { legend: { display: false }, title: { display: false }, tooltip: { enabled: false }, medianLabels: { fontSize: FONT } },
       scales: {
-        y: yScale,
-        ...(isBothCmp ? { y2: {
-          position: 'right',
-          min: yScale.min, max: yScale.max,
+        x: xScale,
+        ...(isBothCmp ? { x2: {
+          position: 'top',
+          min: xScale.min, max: xScale.max,
           grid: { drawOnChartArea: false },
           title: { display: true, text: 'Rebreathed air (%)', font: { size: FONT } },
           ticks: { font: { size: FONT }, callback: v => toRebreathed(v).toFixed(1) + '%' }
         }} : {}),
-        x: {
-          afterFit: axis => { axis.height = Math.max(axis.height, FONT * 4 + 16); },
-          ticks: { font: { size: FONT }, maxRotation: 0, minRotation: 0,
+        y: {
+          ticks: { font: { size: FONT_Y }, autoSkip: false,
             callback: function(val) {
               const lbl = this.getLabelForValue(val);
-              if (!lbl) return '';
-              const nSlots = comparisonChart.data.labels?.length || 1;
-              const maxChars = Math.max(14, Math.floor(W / nSlots / (FONT * 0.62)));
-              const parts = lbl.includes(' · ') ? lbl.split(' · ') : [lbl];
-              return parts.flatMap(p => {
-                if (p.length <= maxChars) return [p];
-                const words = p.split(' ');
-                const lines = [];
-                let line = '';
-                for (const w of words) {
-                  const test = line ? line + ' ' + w : w;
-                  if (test.length > maxChars && line) { lines.push(line); line = w; }
-                  else line = test;
-                }
-                if (line) lines.push(line);
-                return lines;
-              });
+              return lbl ? wrapLabel(lbl, charsFor(FONT_Y)) : '';
             }
           }
         }
@@ -2668,11 +2683,11 @@ async function generateComparisonSocialCard(preset = 'landscape') {
   const padX       = Math.max(18, Math.round(32 * sc));
 
   // ── Pre-compute legend lines ──
-  const legendBaseCmp = 'Box: 25th–75th percentile · Center line: median · Whiskers: most extreme value within 1.5× IQR (box height) · Dots beyond whiskers: outliers · n = number of locations';
+  const legendBaseCmp = 'Box: 25th–75th percentile · Center line: median · Whiskers: most extreme value within 1.5× IQR (box width) · Dots beyond whiskers: outliers · n = number of locations';
   const dotsNoteCmp = state.pointMode === 'all'
-    ? "Individual dots: each dot is one location's avg CO₂, scattered horizontally; dots beyond whiskers are outliers centered above/below the box."
+    ? "Individual dots: each dot is one location's avg CO₂, scattered vertically; dots beyond whiskers are outliers on the box's centre line."
     : state.pointMode === 'outliers'
-    ? 'Outlier dots: individual location averages that fall outside the whiskers, shown at their value on the y-axis.'
+    ? 'Outlier dots: individual location averages that fall outside the whiskers, shown at their value on the x-axis.'
     : null;
   const _mCtxCmp = document.createElement('canvas').getContext('2d');
   _mCtxCmp.font = '13px "Titillium Web", system-ui, sans-serif';
@@ -4042,10 +4057,10 @@ function wireEvents() {
     const el = document.getElementById('legend-dots-note');
     if (!el) return;
     if (state.pointMode === 'all') {
-      el.textContent = 'Individual dots: each dot is one location\'s average CO₂, positioned on the y-axis at its value and scattered horizontally within the bar for readability. Dots beyond the whiskers are outliers and appear centered above or below the box.';
+      el.textContent = 'Individual dots: each dot is one location\'s average CO₂, positioned on the x-axis at its value and scattered vertically within the box for readability. Dots beyond the whiskers are outliers and appear on the box\'s centre line, left or right of it.';
       el.style.display = '';
     } else if (state.pointMode === 'outliers') {
-      el.textContent = 'Outlier dots: individual location averages that fall outside the whiskers, shown at their value on the y-axis.';
+      el.textContent = 'Outlier dots: individual location averages that fall outside the whiskers, shown at their value on the x-axis.';
       el.style.display = '';
     } else {
       el.style.display = 'none';

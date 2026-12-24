@@ -14,8 +14,12 @@ const zoneOf = v => ZONES.find(z => z.test(v)) || ZONES[2];
 const MODE_LABELS = {
   train: 'Train', subway: 'Metro / Subway', tram: 'Tram',
   light_rail: 'Light rail / S-Bahn', bus: 'Bus', trolleybus: 'Trolleybus',
-  monorail: 'Monorail', ferry: 'Ferry', unknown: 'Unknown',
+  monorail: 'Monorail', ferry: 'Ferry', flight: 'Flight', unknown: 'Unknown',
 };
+
+// Flights (lineType "f") have no country: airports aren't in the OSM stop data. They get their own filter entry.
+const FLIGHT_COUNTRY = 'flight';
+const FLIGHT_COUNTRY_LABEL = 'Flights (no country)';
 
 const OSM_TYPES = { r: 'relation', w: 'way', n: 'node' };
 
@@ -91,6 +95,16 @@ function shortLine(name, ref) {
 
 const point = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon) ? [lat, lon] : null;
 
+// Draw a start–end line across the date line the short way (a Los Angeles–Tokyo flight goes over the Pacific)
+function shortWay(path) {
+  if (path.length === 2 && Math.abs(path[1][1] - path[0][1]) > 180) {
+    path[1] = [path[1][0], path[1][1] + (path[1][1] < path[0][1] ? 360 : -360)];
+  }
+  return path;
+}
+
+// Only node/way/relation IDs are OSM IDs. Flight ("f") and airport ("a") IDs are encoded flight numbers and
+// IATA codes in the same number ranges, so they must never become OSM links.
 function osmLink(type, id, text) {
   const t = OSM_TYPES[type];
   if (!t || !id) return esc(text);
@@ -104,13 +118,16 @@ function toJourney(m) {
   const readings = Array.isArray(m.co2readings) ? m.co2readings.filter(Number.isFinite) : [];
   if (!ts || !readings.length) return null;
 
-  // Route on the map: straight from the start to the end stop. The GPS fields are ignored: GPS was
+  // Flights: stops are airports ("a"); route, network, operator and country fields are null
+  const isFlight = m.lineType === 'f';
+
+  // Route on the map: straight from the start to the end stop (or airport). The GPS fields are ignored: GPS was
   // unreliable, and for privacy newer app versions only copy the stop coordinates into them.
-  const path = [point(m.originLatitude, m.originLongitude), point(m.destinationLatitude, m.destinationLongitude)]
-    .filter(Boolean);
+  const path = shortWay([point(m.originLatitude, m.originLongitude), point(m.destinationLatitude, m.destinationLongitude)]
+    .filter(Boolean));
 
   const tz = path.length ? tzAt(path[0][0], path[0][1]) : undefined;
-  const mode = m.lineRoute || 'unknown';
+  const mode = isFlight ? 'flight' : (m.lineRoute || 'unknown');
   const code = m.originCountryCode || m.destinationCountryCode || '';
   const interval = m.interval > 0 ? m.interval : null;
   const line = m.lineName || '';
@@ -124,7 +141,7 @@ function toJourney(m) {
     network: (m.lineNetwork || '').trim(),
     operator: m.originOperator || m.destinationOperator || '',
     from: m.originName || '', to: m.destinationName || '',
-    country: code || '-', countryLabel: countryName(code),
+    country: isFlight ? FLIGHT_COUNTRY : (code || '-'), countryLabel: isFlight ? '' : countryName(code),
     readings, interval,
     avg: Number.isFinite(m.co2readingsAvg)
       ? m.co2readingsAvg : Math.round(readings.reduce((s, v) => s + v, 0) / readings.length),
@@ -496,7 +513,7 @@ function populateSelects() {
     .map(([v, n]) => [v, `${MODE_LABELS[v] || v} (${fmtInt(n)})`]));
   const names = new Map(journeys.map(j => [j.country, j.countryLabel]));
   fillSelect('tj-country', counted(j => j.country)
-    .map(([v, n]) => [v, `${names.get(v)} (${fmtInt(n)})`]));
+    .map(([v, n]) => [v, `${v === FLIGHT_COUNTRY ? FLIGHT_COUNTRY_LABEL : names.get(v)} (${fmtInt(n)})`]));
 
   const days = journeys.map(j => j.day).sort();
   for (const id of ['tj-from', 'tj-to']) { $(id).min = days[0]; $(id).max = days[days.length - 1]; }

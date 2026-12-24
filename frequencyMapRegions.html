@@ -6,7 +6,9 @@
   <title>Activity Map by Regions — Indoor CO₂ Atlas</title>
   <link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-  <link rel="stylesheet" href="./css/styles.css" />
+  <!-- ?v=20261212 on our own CSS and JS so browsers load the current files, not old cached copies.
+       When you upload changed CSS or JS files, replace 20261212 in this file with the current date. -->
+  <link rel="stylesheet" href="./css/styles.css?v=20261212" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
   <style>
     html, body {
@@ -127,7 +129,7 @@
       position: relative;
       top: auto;
       left: auto;
-      height: calc(100vh - 215px);
+      height: calc(100vh - 235px);
       min-height: 480px;
       width: 100%;
       background-color: #5e5e5e;
@@ -136,6 +138,77 @@
     /* three across, they are short */
     .labelgroup { display: flex; gap: 6px; }
     .labelgroup .levelbtn { flex: 1 1 0; text-align: center; margin-bottom: 0; }
+
+    #type-filter {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px;
+      font: inherit;
+      font-size: 0.95rem;
+      color: #111;
+      background: #f9fafb;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+    }
+
+    .checkline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.95rem;
+      color: #111;
+      cursor: pointer;
+    }
+    .checkline input { width: 16px; height: 16px; margin: 0; accent-color: #2b8cbe; cursor: pointer; }
+
+    /* Timeline under the map. The two-handle slider itself is .range-wrapper
+       from styles.css, as used for the score filter on the main map. */
+    .timeline { padding: 10px 16px 8px; }
+    .timeline-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 12px;
+      font-size: 0.9rem;
+      color: #4b5563;
+    }
+    .timeline-head h2 { margin: 0; }
+    #timeline-range { font-weight: 600; color: #111; }
+    #btn-alltime {
+      margin-left: auto;
+      font: inherit;
+      font-size: 0.85rem;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: #1f6f98;
+      cursor: pointer;
+    }
+    #btn-alltime:hover { text-decoration: underline; }
+    #btn-alltime:disabled { visibility: hidden; }
+    .timeline .range-wrapper { --inset: 0px; height: 28px; }
+    .timeline .range-wrapper input[type="range"] { height: 28px; }
+    /* 18px wide: THUMB in frequencyMapRegions.js */
+    .timeline input[type="range"]::-webkit-slider-thumb {
+      box-sizing: border-box; width: 18px; height: 18px; margin-top: -7px;
+      border: 2px solid #2b8cbe; cursor: pointer;
+    }
+    .timeline input[type="range"]::-moz-range-thumb {
+      box-sizing: border-box; width: 18px; height: 18px;
+      border: 2px solid #2b8cbe; cursor: pointer;
+    }
+    .timeline input[type="range"]:focus { outline: none; }
+    .timeline input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(43,140,190,0.35); }
+    .timeline input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px rgba(43,140,190,0.35); }
+    #timeline-marks span {
+      position: absolute; top: 19px; width: 1px; height: 5px;
+      margin-left: -0.5px; background: #9ca3af;
+    }
+    #timeline-marks .year { height: 9px; background: #4b5563; }
+    #timeline-ticks { position: relative; height: 15px; font-size: 0.75rem; line-height: 15px; color: #6b7280; }
+    #timeline-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+    #timeline-ticks .first { left: 0; transform: none; }
+    #timeline-ticks .last { right: 0; transform: none; }
 
     /* Map labels. Non-interactive so they never swallow a click on a region. */
     .region-label {
@@ -249,6 +322,13 @@
       </div>
 
       <div class="panel">
+        <h2><label for="type-filter">Location type</label></h2>
+        <select id="type-filter" autocomplete="off" disabled>
+          <option value="">All types</option>
+        </select>
+      </div>
+
+      <div class="panel">
         <h2>Label the busiest regions</h2>
         <div class="group labelgroup">
           <button id="btn-lbl-off" class="levelbtn active" type="button">Off</button>
@@ -256,17 +336,41 @@
           <button id="btn-lbl-25" class="levelbtn" type="button">Top 25</button>
         </div>
       </div>
+
+      <div class="panel">
+        <label class="checkline">
+          <input type="checkbox" id="strong-borders" autocomplete="off"> Stronger borders
+        </label>
+      </div>
     </aside>
 
-    <div class="panel map-panel">
-      <div id="status"></div>
-      <div id="map"></div>
+    <div>
+      <div class="panel map-panel">
+        <div id="status"></div>
+        <div id="map"></div>
+      </div>
+
+      <div class="panel timeline">
+        <div class="timeline-head">
+          <h2>Time range</h2>
+          <span id="timeline-range"></span>
+          <span id="timeline-count"></span>
+          <button id="btn-alltime" type="button" disabled>All time</button>
+        </div>
+        <div class="range-wrapper">
+          <div class="range-track" id="timeline-track"></div>
+          <div id="timeline-marks" aria-hidden="true"></div>
+          <input type="range" id="month-from" step="1" aria-label="First month" autocomplete="off" disabled>
+          <input type="range" id="month-to" step="1" aria-label="Last month" autocomplete="off" disabled>
+        </div>
+        <div id="timeline-ticks" aria-hidden="true"></div>
+      </div>
     </div>
   </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.7.1/jszip.min.js"></script>
-<script src="frequencyMapRegions.js"></script>
+<script src="frequencyMapRegions.js?v=20261212"></script>
 </body>
 </html>

@@ -57,7 +57,8 @@ function scoreColor(score) {
 
 const MODE_LABELS = {
   train: 'Train', subway: 'Metro / Subway', tram: 'Tram',
-  light_rail: 'Light rail / S-Bahn', bus: 'Bus', monorail: 'Monorail',
+  light_rail: 'Light rail / S-Bahn', bus: 'Bus', trolleybus: 'Trolleybus', monorail: 'Monorail',
+  ferry: 'Ferry', flight: 'Flight',
   unknown: 'Unknown route',
 };
 
@@ -1179,8 +1180,11 @@ async function init() {
         const ppm = m.co2readingsAvg;
         if (!ts || !isFinite(ppm)) continue;
 
+        // Flights (lineType "f") have no OSM route, network or country. The key keeps the type, because a
+        // flight's lineID (encoded flight number) can equal some OSM route's relation ID.
+        const isFlight = m.lineType === 'f';
         const key = `${m.lineType || ''}_${m.lineID || ''}`;
-        const mode = m.lineRoute || 'unknown';
+        const mode = isFlight ? 'flight' : (m.lineRoute || 'unknown');
         const network = (m.lineNetwork || '').trim();
         const networks = network ? [network] : [];
         const name = m.lineName || key;
@@ -1195,7 +1199,8 @@ async function init() {
           lineKey: key,
           mode,
           networks,
-          country: m.originCountry || m.destinationCountry || null,
+          // Stored as the label the country filter shows, so picking "Unknown" there matches
+          country: isFlight ? 'Flights (no country)' : (m.originCountry || m.destinationCountry || 'Unknown'),
           originLat: m.originLatitude ?? null,
           originLon: m.originLongitude ?? null,
           destLat: m.destinationLatitude ?? null,

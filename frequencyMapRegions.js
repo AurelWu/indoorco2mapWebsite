@@ -88,11 +88,18 @@ var map = L.map('map').setView([51.1657, 10.4515], 4);
 
 var records = [];          // the archive, loaded once
 var dataReady = null;      // resolves when `records` is populated
-var counts = {};           // layer key -> { regionKey: count }
+var regionOf = {};         // layer key -> region key per record ('' = not on this layer)
+var counts = {};           // layer key -> { regionKey: count }, for the current filter
+var mapped = {};           // layer key -> sum of counts
 var layers = {};           // layer key -> L.geoJson
 var geo = {};              // layer key -> parsed GeoJSON
 var stats = {};            // layer key -> { shown, outOfScope, unmatched }
 var current = null;
+
+// Filter state. Months are counted from year 0 (year * 12 + month), both ends inclusive.
+var recMonth = [], recType = [];
+var firstMonth = 0, lastMonth = 0;
+var filter = { type: '', from: 0, to: 0 };
 
 // Must stay in step with norm() in tools/build_na_geojson.py
 function normName(s) {
@@ -149,15 +156,15 @@ function recordKeys(cfg, r) {
     return out;
 }
 
-// Aggregate once per layer. Counting inside style() would be O(regions x
-// records) - 1662 x 24000 for NUTS3 - and would stall the browser.
-function buildCounts(key) {
-    if (counts[key]) return;
+// Look up every record's region once per layer. The name matching is the slow
+// part; with it done, recounting for a new filter is a single cheap pass.
+function buildIndex(key) {
+    if (regionOf[key]) return;
     if (!records.length) {
         // Guard against caching an empty result. showLayer waits for dataReady,
         // so this should be unreachable; it is here because a cached empty
-        // count map is invisible and permanent.
-        console.warn('[regions map] buildCounts(' + key + ') with no records; skipped');
+        // index is invisible and permanent.
+        console.warn('[regions map] buildIndex(' + key + ') with no records; skipped');
         return;
     }
     var cfg = LAYERS[key];
@@ -165,17 +172,19 @@ function buildCounts(key) {
     for (var i = 0; i < feats.length; i++) {
         valid[featureKey(cfg, feats[i].properties)] = true;
     }
-    var c = {}, miss = {}, scope = 0;
+    var regions = new Array(records.length), miss = {}, scope = 0, shown = 0;
     for (var j = 0; j < records.length; j++) {
         var r = records[j];
         var cands = recordKeys(cfg, r);
+        regions[j] = '';
         if (!cands.length) { scope++; continue; }
         var hit = null;
         for (var k = 0; k < cands.length; k++) {
             if (valid[cands[k]]) { hit = cands[k]; break; }
         }
         if (hit) {
-            c[hit] = (c[hit] || 0) + 1;
+            regions[j] = hit;
+            shown++;
         } else if (cfg.kind === 'na6' && r.countryID !== 'USA') {
             // Canada and Mexico have no level 6 polygons - a known gap in the
             // boundary sources, not a failed match.
@@ -187,10 +196,24 @@ function buildCounts(key) {
             miss[label] = (miss[label] || 0) + 1;
         }
     }
-    var shown = 0;
-    for (var kk in c) shown += c[kk];
-    counts[key] = c;
+    regionOf[key] = regions;
     stats[key] = { shown: shown, outOfScope: scope, unmatched: miss };
+}
+
+// Count per region under the current filter. Counting inside style() would be
+// O(regions x records) and would stall the browser.
+function recount(key) {
+    var regions = regionOf[key] || [], c = {}, n = 0;
+    var allTime = filter.from === firstMonth && filter.to === lastMonth;
+    for (var i = 0; i < regions.length; i++) {
+        if (!regions[i]) continue;
+        if (filter.type && recType[i] !== filter.type) continue;
+        if (!allTime && !(recMonth[i] >= filter.from && recMonth[i] <= filter.to)) continue;
+        c[regions[i]] = (c[regions[i]] || 0) + 1;
+        n++;
+    }
+    counts[key] = c;
+    mapped[key] = n;
 }
 
 function getCount(key, props) {
@@ -209,18 +232,62 @@ function getColor(d) {
                        '#000000';
 }
 
+// "Stronger borders" checkbox; off gives the thin dotted grey lines.
+var strongBorders = false;
+
+// Stronger borders: colour chosen against the region's own fill, so two neighbours of the
+// same colour always have a clear line between them. No single colour manages
+// that on both the palest fill and black.
+function getBorder(d) {
+    return d >= 250 ? '#ffffff' :
+           d >= 1   ? '#26333f' :
+                      '#8c8c8c';
+}
+
+// Stronger borders: small regions get thin lines while zoomed out, or the lines
+// would cover them.
+function borderWeight(key) {
+    var z = map.getZoom ? map.getZoom() : 4;
+    if (key === 'nuts3' || key === 'na6') return z <= 4 ? 0.5 : z === 5 ? 0.8 : z === 6 ? 1.1 : 1.5;
+    return z <= 2 ? 0.6 : z === 3 ? 0.9 : z <= 5 ? 1.2 : 1.6;
+}
+
 function styleFor(key) {
-    var thin = key === 'nuts3' || key === 'na6';
+    var strong = strongBorders;
+    var weight = strong ? borderWeight(key) : key === 'nuts3' || key === 'na6' ? 0.4 : 1;
     return function (feature) {
+        var n = getCount(key, feature.properties);
         return {
-            fillColor: getColor(getCount(key, feature.properties)),
-            weight: thin ? 0.4 : 1,
-            opacity: 0.7,
-            color: 'grey',
-            dashArray: '2',
+            fillColor: getColor(n),
+            color: strong ? getBorder(n) : 'grey',
+            weight: weight,
+            opacity: strong ? 1 : 0.7,
+            dashArray: strong ? null : '2',
             fillOpacity: 1
         };
     };
+}
+
+// Bring a layer in line with the current counts, zoom and border setting, touching only the
+// regions that change.
+function restyle(key) {
+    var style = styleFor(key);
+    layers[key].eachLayer(function (l) {
+        var st = style(l.feature);
+        if (l.options.fillColor === st.fillColor && l.options.color === st.color &&
+            l.options.weight === st.weight) return;
+        var wasWhite = l.options.color === '#ffffff';
+        l.setStyle(st);
+        if (st.color === '#ffffff' && !wasWhite) l.bringToFront();
+    });
+}
+
+// Neighbours share a border and the one drawn last wins. White outlines go on
+// top, or they would be broken up wherever a paler neighbour is drawn later.
+function raiseWhiteBorders(key) {
+    layers[key].eachLayer(function (l) {
+        if (l.options.color === '#ffffff') l.bringToFront();
+    });
 }
 
 function setStatus(msg) {
@@ -303,9 +370,13 @@ function showLayer(key) {
         if (layers[l] && l !== key) map.removeLayer(layers[l]);
     }
     if (layers[key]) {
+        recount(key);                       // the filter may have changed since
         layers[key].addTo(map);
         if (moved) map.setView([cfg.view[0], cfg.view[1]], cfg.view[2]);
+        restyle(key);
+        raiseWhiteBorders(key);             // adding the layer reset the drawing order
         updateNote();
+        updateTimeline();
         renderLabels();
         return;
     }
@@ -319,12 +390,12 @@ function showLayer(key) {
             var gj = both[0];
             if (current !== key) return;      // user moved on while it loaded
             geo[key] = gj;
-            buildCounts(key);
+            buildIndex(key);
+            recount(key);
             layers[key] = L.geoJson(gj, {
                 style: styleFor(key),
                 onEachFeature: function (feature, layer) {
                     var p = feature.properties;
-                    var n = getCount(key, p);
                     var where = (cfg.kind === 'na6' && p.parent)
                               ? p.name + ', ' + p.parent : p.name;
                     var extra = (cfg.kind === 'nuts' && p.id) ? ' (' + p.id + ')' : '';
@@ -333,16 +404,21 @@ function showLayer(key) {
                     var main = primaryIndex(key)[featureKey(cfg, p)];
                     var note = (main && main.name && main.name !== p.name)
                              ? '<br><i>counted under ' + main.name + '</i>' : '';
-                    layer.bindPopup('<b>' + where + extra + '</b><br>' +
-                                    cfg.describe + '<br>Measurements: ' + n + note);
+                    // A function, so the count follows the filters
+                    layer.bindPopup(function () {
+                        return '<b>' + where + extra + '</b><br>' + cfg.describe +
+                               '<br>Measurements: ' + num(getCount(key, p)) + note;
+                    });
                 }
             }).addTo(map);
+            raiseWhiteBorders(key);
             if (moved) map.setView([cfg.view[0], cfg.view[1]], cfg.view[2]);
             // The map container is sized by CSS (and by the webfont settling),
             // so make sure Leaflet has the final dimensions.
             if (map.invalidateSize) map.invalidateSize();
             setStatus('');
             updateNote();
+            updateTimeline();
             renderLabels();
         })
         .catch(function (e) {
@@ -350,6 +426,131 @@ function showLayer(key) {
                  ' (' + cfg.file + '): ' + e.message);
             console.error(e);
         });
+}
+
+// ---------------------------------------------------------------- filters
+var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var THUMB = 18;                 // slider handle width in px, as in the page's CSS
+
+function monthLabel(m) { return MONTH_NAMES[m % 12] + ' ' + Math.floor(m / 12); }
+
+// CSS position of a month on the slider. The middle of a handle travels from
+// half a handle inside one end to half a handle inside the other.
+function monthPos(m) {
+    var f = lastMonth > firstMonth ? (m - firstMonth) / (lastMonth - firstMonth) : 0;
+    return 'calc(' + (THUMB / 2) + 'px + (100% - ' + THUMB + 'px) * ' + f.toFixed(4) + ')';
+}
+
+function setupFilters() {
+    firstMonth = Infinity; lastMonth = -Infinity;
+    var types = {};
+    for (var i = 0; i < records.length; i++) {
+        var r = records[i], d = r.startOfMeasurement || '';
+        var m = +d.slice(0, 4) * 12 + (+d.slice(5, 7) - 1);
+        recMonth[i] = m;
+        if (m < firstMonth) firstMonth = m;
+        if (m > lastMonth) lastMonth = m;
+        // Same osmkey_osmtag names as the location type filter on the main map
+        var t = r.osmKey && r.osmTag ? r.osmKey + '_' + r.osmTag : 'no type';
+        recType[i] = t;
+        types[t] = (types[t] || 0) + 1;
+    }
+    filter = { type: '', from: firstMonth, to: lastMonth };
+
+    var sel = document.getElementById('type-filter');
+    Object.keys(types)
+        .sort(function (a, b) { return types[b] - types[a] || a.localeCompare(b); })
+        .forEach(function (t) { sel.add(new Option(t + ' (' + num(types[t]) + ')', t)); });
+    sel.disabled = false;
+    sel.addEventListener('change', function () { filter.type = sel.value; applyFilter(); });
+
+    var lo = document.getElementById('month-from'), hi = document.getElementById('month-to');
+    [lo, hi].forEach(function (el) {
+        el.min = firstMonth; el.max = lastMonth; el.disabled = false;
+    });
+    lo.value = firstMonth; hi.value = lastMonth;
+    // The handles push against each other rather than cross
+    lo.addEventListener('input', function () {
+        filter.from = Math.min(+lo.value, filter.to);
+        lo.value = filter.from;
+        scheduleFilter();
+    });
+    hi.addEventListener('input', function () {
+        filter.to = Math.max(+hi.value, filter.from);
+        hi.value = filter.to;
+        scheduleFilter();
+    });
+    document.getElementById('btn-alltime').addEventListener('click', function () {
+        filter.from = firstMonth; filter.to = lastMonth;
+        lo.value = firstMonth; hi.value = lastMonth;
+        applyFilter();
+    });
+
+    // A small mark at the start of every quarter, a longer one at each new year
+    var marks = document.getElementById('timeline-marks');
+    for (var q = firstMonth; q <= lastMonth; q++) {
+        if (q % 3 !== 0) continue;
+        var mark = document.createElement('span');
+        if (q % 12 === 0) mark.className = 'year';
+        mark.style.left = monthPos(q);
+        marks.appendChild(mark);
+    }
+
+    // Both ends by name, and every January in between that has room
+    var ticks = document.getElementById('timeline-ticks');
+    for (var y = firstMonth; y <= lastMonth; y++) {
+        var edge = y === firstMonth || y === lastMonth;
+        if (!edge && (y % 12 !== 0 || y - firstMonth < 4 || lastMonth - y < 4)) continue;
+        var tick = document.createElement('span');
+        tick.textContent = edge ? monthLabel(y) : Math.floor(y / 12);
+        if (edge) tick.className = y === firstMonth ? 'first' : 'last';
+        else tick.style.left = monthPos(y);
+        ticks.appendChild(tick);
+    }
+    updateTimeline();
+}
+
+// At most one redraw per frame while a handle is being dragged
+var filterPending = false;
+function scheduleFilter() {
+    updateTimeline();
+    if (filterPending) return;
+    filterPending = true;
+    requestAnimationFrame(function () { filterPending = false; applyFilter(); });
+}
+
+var openPopup = null;
+function applyFilter() {
+    if (current && layers[current]) {       // else showLayer counts once it is loaded
+        recount(current);
+        restyle(current);
+        renderLabels();
+        if (openPopup) openPopup.update();
+    }
+    updateTimeline();
+}
+
+function updateTimeline() {
+    var range = filter.from === filter.to ? monthLabel(filter.from)
+              : monthLabel(filter.from) + ' \u2013 ' + monthLabel(filter.to);
+    var n = current && layers[current] ? mapped[current] : null;
+    document.getElementById('timeline-range').textContent = range;
+    document.getElementById('timeline-count').textContent =
+        n === null ? '' : num(n) + (n === 1 ? ' measurement' : ' measurements') + ' on this map';
+
+    var a = monthPos(filter.from), b = monthPos(filter.to);
+    document.getElementById('timeline-track').style.background =
+        'linear-gradient(to right, #ddd ' + a + ', #2b8cbe ' + a + ', #2b8cbe ' + b + ', #ddd ' + b + ')';
+
+    var lo = document.getElementById('month-from'), hi = document.getElementById('month-to');
+    lo.setAttribute('aria-valuetext', monthLabel(filter.from));
+    hi.setAttribute('aria-valuetext', monthLabel(filter.to));
+    // When both handles sit on one month in the right half, only the left one
+    // has room to move, so it has to be the one on top.
+    lo.style.zIndex = filter.from === filter.to && filter.from > (firstMonth + lastMonth) / 2 ? 2 : '';
+    document.getElementById('btn-alltime').disabled =
+        filter.from === firstMonth && filter.to === lastMonth;
 }
 
 // ---------------------------------------------------------------- bootstrap
@@ -369,6 +570,7 @@ function showLayer(key) {
         .then(function (zip) { return zip.file(jsonFileInsideZip).async('string'); })
         .then(function (txt) {
             records = JSON.parse(txt);
+            setupFilters();
             setButtonsEnabled(true);
             return records;
         });
@@ -657,13 +859,24 @@ for (var li = 0; li < LABEL_BUTTONS.length; li++) {
 
 // Label placement is computed in screen space, so it has to be redone whenever
 // the view changes.
-if (map.on) map.on('moveend zoomend', renderLabels);
+var strongBox = document.getElementById('strong-borders');
+if (strongBox) strongBox.addEventListener('change', function () {
+    strongBorders = strongBox.checked;
+    if (current && layers[current]) restyle(current);
+});
+
+if (map.on) {
+    map.on('moveend zoomend', renderLabels);
+    map.on('zoomend', function () { if (current && layers[current]) restyle(current); });
+    map.on('popupopen', function (e) { openPopup = e.popup; });
+    map.on('popupclose', function () { openPopup = null; });
+}
 
 // ---------------------------------------------------------------- legend
 var legend = L.control({ position: 'bottomright' });
 legend.onAdd = function () {
     var div = L.DomUtil.create('div', 'info legend'),
-        grades = [1, 25, 50, 100, 250, 500, 1000];
+        grades = [0, 1, 25, 50, 100, 250, 500, 1000];
     div.style.backgroundColor = '#fff';
     div.style.padding = '5px';
     div.style.borderRadius = '5px';
@@ -673,7 +886,7 @@ legend.onAdd = function () {
         div.innerHTML +=
             '<i style="background:' + getColor(from) +
             '; width: 18px; height: 18px; display: inline-block; margin-right: 6px;"></i> ' +
-            from + (to ? '&ndash;' + (to - 1) : '+') + '<br>';
+            (from === 0 ? '0' : from + (to ? '&ndash;' + (to - 1) : '+')) + '<br>';
     }
     return div;
 };

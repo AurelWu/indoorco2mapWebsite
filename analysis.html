@@ -6,8 +6,10 @@
   <title>Data Analysis — Indoor CO₂ Atlas</title>
   <link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-  <link rel="stylesheet" href="./css/styles.css" />
-  <link rel="stylesheet" href="./css/analysis.css" />
+  <!-- ?v=20261224 on our own CSS and JS so browsers load the current files, not old cached copies.
+       When you upload changed CSS or JS files, replace 20261224 in this file with the current date. -->
+  <link rel="stylesheet" href="./css/styles.css?v=20261224" />
+  <link rel="stylesheet" href="./css/analysis.css?v=20261224" />
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels"></script>
@@ -236,7 +238,7 @@
         </label>
       </div>
       <div class="filter-row">
-        <span style="font-size:0.85rem;color:#374151;white-space:nowrap">Y-axis:</span>
+        <span style="font-size:0.85rem;color:#374151;white-space:nowrap">X-axis:</span>
         <div class="radio-group">
           <label><input type="radio" name="yaxis" value="co2" checked> CO₂ (ppm)</label>
           <label><input type="radio" name="yaxis" value="rebreathed"> Rebreathed air %</label>
@@ -253,7 +255,7 @@
       <summary class="chart-legend-summary">
         <strong>Box:</strong> 25th–75th percentile &nbsp;·&nbsp;
         <strong>Center line:</strong> median &nbsp;·&nbsp;
-        <strong>Whiskers:</strong> most extreme value still within 1.5× IQR (box height) of the box &nbsp;·&nbsp;
+        <strong>Whiskers:</strong> most extreme value still within 1.5× IQR (box width) of the box &nbsp;·&nbsp;
         <strong>Dots beyond whiskers:</strong> outliers &nbsp;·&nbsp;
         <strong>n =</strong> <span id="legend-n-text">number of locations</span>
         <span class="chart-legend-more">ⓘ more</span><br>
@@ -267,13 +269,13 @@
         <p><strong>Median</strong><br>
           The median is the middle value when all measurements are sorted from lowest to highest — half the values fall below it and half above. It is more representative than the arithmetic mean for CO₂ data, which is often skewed by occasional very high readings.</p>
         <p><strong>Percentiles and the box (IQR)</strong><br>
-          The 25th percentile (bottom of the box) means 25% of measurements were below that level; the 75th percentile (top of the box) means 75% were below it. The box therefore spans the middle 50% of all values — the difference between these two percentile values is called the interquartile range (IQR) and shows where the middle half of locations sit.</p>
+          The 25th percentile (left edge of the box) means 25% of measurements were below that level; the 75th percentile (right edge of the box) means 75% were below it. The box therefore spans the middle 50% of all values — the difference between these two percentile values is called the interquartile range (IQR) and shows where the middle half of locations sit.</p>
         <p><strong>Whiskers</strong><br>
-          The lines extending above and below the box each reach the most extreme actual data point that is still within 1.5× the IQR from the box edge — so the whisker tip is always a real measurement, not a calculated boundary. They show the range of values that are spread out but not extreme enough to be considered outliers.</p>
+          The lines extending to the left and right of the box each reach the most extreme actual data point that is still within 1.5× the IQR from the box edge — so the whisker tip is always a real measurement, not a calculated boundary. They show the range of values that are spread out but not extreme enough to be considered outliers.</p>
         <p><strong>Outliers</strong><br>
           Any individual measurement that falls beyond the whiskers is plotted as a separate dot. These are rare readings that differ vastly from the rest of the distribution.</p>
         <p><strong>n = number of locations (or visits)</strong><br>
-          In most split modes, each data point represents one distinct physical location (identified by its OpenStreetMap element). Multiple visits to the same place are averaged into a single value, so n reflects how many different locations contributed — not how many individual measurement sessions were recorded. The exception is <em>Split by: Single Locations</em>, where each bar is already one location and n counts the individual visit averages that make up its box.</p>
+          In most split modes, each data point represents one distinct physical location (identified by its OpenStreetMap element). Multiple visits to the same place are averaged into a single value, so n reflects how many different locations contributed — not how many individual measurement sessions were recorded. The exception is <em>Split by: Single Locations</em>, where each row is already one location and n counts the individual visit averages that make up its box.</p>
       </div>
     </details>
   </section>
@@ -396,8 +398,8 @@
     });
   });
 </script>
-<script src="./js/locationTypeLabels.js"></script>
-<script src="./js/countryTimezones.js"></script>
-<script src="./js/analysis.js"></script>
+<script src="./js/locationTypeLabels.js?v=20261224"></script>
+<script src="./js/countryTimezones.js?v=20261224"></script>
+<script src="./js/analysis.js?v=20261224"></script>
 </body>
 </html>

@@ -290,18 +290,24 @@ function buildGroups(records, splitBy) {
     .filter(g => g.values.length > 0);
 }
 
-function sortByMetric(a, b, metric) {
-  if (metric === 'count')   return b.count - a.count;
-  if (metric === 'highest') return getMedian(b.values) - getMedian(a.values);
-  return getMedian(a.values) - getMedian(b.values); // 'lowest'
+// Ties are broken by the other metric, then by name, so which groups make the
+// cut and their order never depend on the order the data happened to arrive in.
+function sortByMetric(a, b, metric, medians) {
+  const byCount  = b.count - a.count;
+  const byMedian = medians.get(a) - medians.get(b);
+  const d = metric === 'count'   ? byCount || byMedian
+          : metric === 'highest' ? -byMedian || byCount
+          :                        byMedian || byCount;   // 'lowest'
+  return d || String(a.label).localeCompare(String(b.label));
 }
 
 function applyLimit(groups, n, limitType, displayOrder) {
+  const medians = new Map(groups.map(g => [g, getMedian(g.values)]));
   // Step 1: rank all groups by limitType, keep the top N
-  const ranked = [...groups].sort((a, b) => sortByMetric(a, b, limitType));
+  const ranked = [...groups].sort((a, b) => sortByMetric(a, b, limitType, medians));
   const selected = ranked.slice(0, n);
   // Step 2: re-order those N by displayOrder for chart presentation
-  selected.sort((a, b) => sortByMetric(a, b, displayOrder));
+  selected.sort((a, b) => sortByMetric(a, b, displayOrder, medians));
   return selected;
 }
 
@@ -643,13 +649,9 @@ function renderStackedZoneChart(groups) {
   const scoreMode = state.iaqsGranularity === 'score';
   const SCORES = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 
-  // Sort groups by % Good (descending)
-  const sorted = [...groups].sort((a, b) => {
-    const pct = g => g.values.length
-      ? g.values.filter(v => (co2ToScore(v) ?? -1) >= 8).length / g.values.length
-      : 0;
-    return pct(b) - pct(a);
-  });
+  // Same order as the other chart types: the display order chosen above, or
+  // calendar order for time periods
+  const sorted = groups;
 
   const height = Math.max(300, sorted.length * 44);
   wrap.style.height = height + 'px';
@@ -3451,6 +3453,12 @@ function generateStripAltText() {
   ].filter(Boolean).join(' ');
 }
 
+function stackedOrderText() {
+  if (state.splitBy === 'time') return 'in time order';
+  return { lowest: 'ordered from lowest to highest median CO₂', highest: 'ordered from highest to lowest median CO₂',
+           count: 'ordered by number of locations measured' }[state.displayOrder] || 'in the order shown';
+}
+
 function generateStackedAltText() {
   if (!mainChart) return '';
   const scoreMode = state.iaqsGranularity === 'score';
@@ -3476,7 +3484,7 @@ function generateStackedAltText() {
     }
   }).join('. ');
   return [
-    `Stacked bar chart of indoor CO₂ distribution by GO IAQS ${scoreMode ? 'score (0–10)' : 'air quality category'}. Bars show % of locations in each category per group, sorted best to worst.`,
+    `Stacked bar chart of indoor CO₂ distribution by GO IAQS ${scoreMode ? 'score (0–10)' : 'air quality category'}. Bars show % of locations in each category per group, ${stackedOrderText()}.`,
     statsLine ? `Data: ${statsLine}.` : '',
     `Filters: ${filterStr}.`,
     groupLines + '.',
@@ -3553,10 +3561,12 @@ function generateMainAltText() {
     return [header, ...groupLines, IQR_NOTE].join(' ');
   }
 
-  // > 6 groups: full detail for best 3 and worst 3 (by median), aggregate middle
-  const best3  = groups.slice(0, 3);
-  const worst3 = groups.slice(-3);
-  const middle = groups.slice(3, -3);
+  // > 6 groups: full detail for best 3 and worst 3 (by median), aggregate middle.
+  // Ranked here, since the chart may be ordered by count or highest first.
+  const byMedian = [...groups].sort((a, b) => a.s.median - b.s.median);
+  const best3  = byMedian.slice(0, 3);
+  const worst3 = byMedian.slice(-3);
+  const middle = byMedian.slice(3, -3);
 
   const middleMedianMin = Math.min(...middle.map(g => g.s.median));
   const middleMedianMax = Math.max(...middle.map(g => g.s.median));
